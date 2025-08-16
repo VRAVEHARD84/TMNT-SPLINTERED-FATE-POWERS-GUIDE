@@ -1,0 +1,519 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import {
+  Flame,
+  Droplets,
+  Vial,
+  Cpu,
+  Sparkles,
+  Moon,
+  Swords,
+  Crown,
+  ChevronRight,
+  Undo2,
+  Upload,
+  Download,
+} from "lucide-react";
+
+/**
+ * TMNT Splintered Fate – Power Planner (Themed Prototype)
+ *
+ * Visual upgrades:
+ * - TMNT-themed palette (neon green accents, category colors)
+ * - Lucide icons per category + legendary
+ * - Motion transitions (Framer Motion)
+ * - Card-based layout with glow borders
+ * - Mobile-first, but looks nice on desktop too
+ *
+ * Functionality:
+ * - Same data model & unlock logic as before (OR for secondaries, AND-of-OR for legendaries)
+ * - LocalStorage persistence
+ * - Simple recommendation panel
+ * - Import/Export build (JSON)
+ */
+
+// ---------- Constants ----------
+const CATS = ["Astral", "Flame", "Water", "Ooze", "Utrom", "Ninja"] as const;
+
+const TIER = {
+  INITIAL: "initial",
+  SECONDARY: "secondary",
+  LEGENDARY: "legendary",
+} as const;
+
+type Tier = typeof TIER[keyof typeof TIER];
+
+type Power = {
+  name: string;
+  category: (typeof CATS)[number] | "Legendary";
+  tier: Tier;
+  requires: string[][]; // AND of OR-groups
+  notes?: string;
+};
+
+type PowerMap = Record<string, Power>;
+
+// ---------- Category style & icon mapping ----------
+const catIcon = (cat: string) => {
+  switch (cat) {
+    case "Flame": return <Flame className="w-4 h-4"/>;
+    case "Water": return <Droplets className="w-4 h-4"/>;
+    case "Ooze": return <Vial className="w-4 h-4"/>;
+    case "Utrom": return <Cpu className="w-4 h-4"/>;
+    case "Astral": return <Sparkles className="w-4 h-4"/>;
+    case "Ninja": return <Swords className="w-4 h-4"/>;
+    case "Legendary": return <Crown className="w-4 h-4"/>;
+    default: return <ChevronRight className="w-4 h-4"/>;
+  }
+};
+
+const catTone = (cat: string) => {
+  // Tailwind utility sets per category
+  switch (cat) {
+    case "Flame": return { ring: "ring-red-400/60", grad: "from-red-500/20 to-orange-500/10", chip: "bg-red-600 text-white" };
+    case "Water": return { ring: "ring-blue-400/60", grad: "from-blue-500/20 to-cyan-500/10", chip: "bg-blue-600 text-white" };
+    case "Ooze": return { ring: "ring-lime-400/60", grad: "from-lime-500/20 to-emerald-500/10", chip: "bg-lime-600 text-black" };
+    case "Utrom": return { ring: "ring-purple-400/60", grad: "from-purple-500/20 to-fuchsia-500/10", chip: "bg-purple-600 text-white" };
+    case "Astral": return { ring: "ring-gray-400/60", grad: "from-slate-500/20 to-zinc-500/10", chip: "bg-slate-700 text-white" };
+    case "Ninja": return { ring: "ring-amber-400/60", grad: "from-amber-500/20 to-yellow-500/10", chip: "bg-amber-600 text-black" };
+    case "Legendary": return { ring: "ring-yellow-400", grad: "from-yellow-400/30 to-amber-300/10", chip: "bg-yellow-500 text-black" };
+    default: return { ring: "ring-gray-300", grad: "from-gray-200 to-white", chip: "bg-gray-200 text-gray-800" };
+  }
+};
+
+const neonEdge = "shadow-[0_0_0_1px_rgba(255,255,255,0.08)]";
+
+// ---------- Data (encoded from the official list you provided) ----------
+const POWERS: Power[] = [
+  // --- FLAME ---
+  { name: "Flame Abilities", category: "Flame", tier: TIER.INITIAL, requires: [] },
+  { name: "Flame Dash", category: "Flame", tier: TIER.INITIAL, requires: [] },
+  { name: "Flame Strike", category: "Flame", tier: TIER.INITIAL, requires: [] },
+  { name: "Furious Attacks", category: "Flame", tier: TIER.INITIAL, requires: [] },
+  { name: "Rage", category: "Flame", tier: TIER.INITIAL, requires: [] },
+  { name: "Rapid Fire", category: "Flame", tier: TIER.INITIAL, requires: [] },
+
+  { name: "Focus Fire", category: "Flame", tier: TIER.SECONDARY, requires: [["Flame Abilities","Flame Dash","Flame Strike","Furious Attacks"]] },
+  { name: "Inferno", category: "Flame", tier: TIER.SECONDARY, requires: [["Flame Abilities","Flame Dash","Flame Strike","Furious Attacks"]], notes: "Unlocks Blazing Inferno, Preheated" },
+  { name: "Precision", category: "Flame", tier: TIER.SECONDARY, requires: [["Furious Attacks"]] },
+  { name: "Incendiary Strikes", category: "Flame", tier: TIER.SECONDARY, requires: [["Furious Attacks"]] },
+  { name: "Blazing Inferno", category: "Flame", tier: TIER.SECONDARY, requires: [["Inferno"]] },
+  { name: "Preheated", category: "Flame", tier: TIER.SECONDARY, requires: [["Inferno"]] },
+  { name: "Trailblazer", category: "Flame", tier: TIER.SECONDARY, requires: [["Rapid Fire"]] },
+
+  // --- NINJA ---
+  { name: "Adrenaline", category: "Ninja", tier: TIER.INITIAL, requires: [] },
+  { name: "First Strike", category: "Ninja", tier: TIER.INITIAL, requires: [] },
+  { name: "Quick Feet", category: "Ninja", tier: TIER.INITIAL, requires: [] },
+  { name: "Shinobi Supremacy", category: "Ninja", tier: TIER.INITIAL, requires: [] },
+  { name: "Shuriken Attacks", category: "Ninja", tier: TIER.INITIAL, requires: [] },
+
+  { name: "Art of Darkness", category: "Ninja", tier: TIER.SECONDARY, requires: [["Adrenaline"]] },
+  { name: "Heightened Senses", category: "Ninja", tier: TIER.SECONDARY, requires: [["Adrenaline"]] },
+  { name: "Extended Assault", category: "Ninja", tier: TIER.SECONDARY, requires: [["Shuriken Attacks","Quick Feet","First Strike","Throwing Arts: Chakram","Throwing Arts: Ricochet"]] },
+  { name: "Ninjutsu Tactics", category: "Ninja", tier: TIER.SECONDARY, requires: [["Shinobi Supremacy"]] },
+  { name: "Quick Hands", category: "Ninja", tier: TIER.SECONDARY, requires: [["Shuriken Attacks"]] },
+  { name: "Shuriken Breaker", category: "Ninja", tier: TIER.SECONDARY, requires: [["Shuriken Attacks"]] },
+  { name: "Shuriken Engineer", category: "Ninja", tier: TIER.SECONDARY, requires: [["Shuriken Attacks"]] },
+  { name: "Throwing Mastery", category: "Ninja", tier: TIER.SECONDARY, requires: [["Shuriken Attacks"]] },
+  { name: "Throwing Arts: Chakram", category: "Ninja", tier: TIER.SECONDARY, requires: [["Shuriken Attacks"]] },
+  { name: "Throwing Arts: Ricochet", category: "Ninja", tier: TIER.SECONDARY, requires: [["Shuriken Attacks"]] },
+
+  // --- OOZE ---
+  { name: "Ooze Abilities", category: "Ooze", tier: TIER.INITIAL, requires: [] },
+  { name: "Ooze Attack", category: "Ooze", tier: TIER.INITIAL, requires: [] },
+  { name: "Ooze Dash", category: "Ooze", tier: TIER.INITIAL, requires: [] },
+  { name: "Ooze Strike", category: "Ooze", tier: TIER.INITIAL, requires: [] },
+  { name: "Shelf Life", category: "Ooze", tier: TIER.INITIAL, requires: [] },
+  { name: "Special Spice", category: "Ooze", tier: TIER.INITIAL, requires: [] },
+
+  { name: "Catalytic Consequence", category: "Ooze", tier: TIER.SECONDARY, requires: [["Ooze Abilities","Ooze Attack","Ooze Dash","Ooze Strike"]] },
+  { name: "Chunky Mixture", category: "Ooze", tier: TIER.SECONDARY, requires: [["Ooze Abilities","Ooze Attack","Ooze Dash","Ooze Strike"]] },
+  { name: "Goo", category: "Ooze", tier: TIER.SECONDARY, requires: [["Ooze Abilities","Ooze Attack","Ooze Dash","Ooze Strike"]] },
+  { name: "Goo'dbye", category: "Ooze", tier: TIER.SECONDARY, requires: [["Ooze Abilities","Ooze Attack","Ooze Dash","Ooze Strike"]] },
+  { name: "Living Ingredients", category: "Ooze", tier: TIER.SECONDARY, requires: [["Ooze Abilities","Ooze Attack","Ooze Dash","Ooze Strike"]] },
+  { name: "Potency", category: "Ooze", tier: TIER.SECONDARY, requires: [["Ooze Abilities","Ooze Attack","Ooze Dash","Ooze Strike"]] },
+  { name: "Unfortunate Odor", category: "Ooze", tier: TIER.SECONDARY, requires: [["Ooze Abilities","Ooze Attack","Ooze Dash","Ooze Strike"]] },
+
+  // --- UTROM ---
+  { name: "Utrom Abilities", category: "Utrom", tier: TIER.INITIAL, requires: [] },
+  { name: "Utrom Attacks", category: "Utrom", tier: TIER.INITIAL, requires: [] },
+  { name: "Utrom Dash", category: "Utrom", tier: TIER.INITIAL, requires: [] },
+  { name: "Utrom Strike", category: "Utrom", tier: TIER.INITIAL, requires: [] },
+
+  { name: "Chain Lightning", category: "Utrom", tier: TIER.SECONDARY, requires: [["Utrom Abilities","Utrom Attacks","Utrom Dash","Utrom Strike"]] },
+  { name: "Electrifying", category: "Utrom", tier: TIER.SECONDARY, requires: [["Utrom Abilities","Utrom Attacks","Utrom Dash","Utrom Strike"]], notes: "Unlocks Alternating Current" },
+  { name: "Shocking", category: "Utrom", tier: TIER.SECONDARY, requires: [["Utrom Abilities","Utrom Attacks","Utrom Dash","Utrom Strike"]], notes: "Unlocks Aftershock, Biomechanical Speed, Quick Study" },
+  { name: "Stormy Weather", category: "Utrom", tier: TIER.SECONDARY, requires: [["Utrom Abilities","Utrom Attacks","Utrom Dash","Utrom Strike"]] },
+  { name: "Techno-Organic Interface", category: "Utrom", tier: TIER.SECONDARY, requires: [["Utrom Abilities","Utrom Attacks","Utrom Dash","Utrom Strike"]] },
+  { name: "Alternating Current", category: "Utrom", tier: TIER.SECONDARY, requires: [["Electrifying"]] },
+  { name: "Aftershock", category: "Utrom", tier: TIER.SECONDARY, requires: [["Shocking"]] },
+  { name: "Biomechanical Speed", category: "Utrom", tier: TIER.SECONDARY, requires: [["Shocking"]] },
+  { name: "Quick Study", category: "Utrom", tier: TIER.SECONDARY, requires: [["Shocking"]] },
+
+  // --- WATER ---
+  { name: "Dilution", category: "Water", tier: TIER.INITIAL, requires: [] },
+  { name: "Still Waters", category: "Water", tier: TIER.INITIAL, requires: [] },
+  { name: "Torrential Strike", category: "Water", tier: TIER.INITIAL, requires: [] },
+  { name: "Water Abilities", category: "Water", tier: TIER.INITIAL, requires: [] },
+  { name: "Water Attacks", category: "Water", tier: TIER.INITIAL, requires: [] },
+  { name: "Water Dash", category: "Water", tier: TIER.INITIAL, requires: [] },
+
+  { name: "Frost", category: "Water", tier: TIER.SECONDARY, requires: [["Water Abilities","Water Attacks","Water Dash"]], notes: "Unlocks Flash Freeze, Freeze" },
+  { name: "Heavy Rain", category: "Water", tier: TIER.SECONDARY, requires: [["Water Abilities","Water Attacks","Water Dash"]] },
+  { name: "Splash Damage", category: "Water", tier: TIER.SECONDARY, requires: [["Water Abilities","Water Attacks","Water Dash"]] },
+  { name: "Pressure Nozzle", category: "Water", tier: TIER.SECONDARY, requires: [["Water Abilities","Water Attacks","Water Dash"]] },
+  { name: "High Tide", category: "Water", tier: TIER.SECONDARY, requires: [["Still Waters"]] },
+  { name: "Torrential Rain", category: "Water", tier: TIER.SECONDARY, requires: [["Torrential Strike"]] },
+  { name: "When It Rains", category: "Water", tier: TIER.SECONDARY, requires: [["Torrential Strike"]] },
+  { name: "Flash Freeze", category: "Water", tier: TIER.SECONDARY, requires: [["Frost"]] },
+  { name: "Freeze", category: "Water", tier: TIER.SECONDARY, requires: [["Frost"]] },
+
+  // --- ASTRAL ---
+  { name: "Cloak of Shadow", category: "Astral", tier: TIER.INITIAL, requires: [] },
+  { name: "Nightfall", category: "Astral", tier: TIER.INITIAL, requires: [] },
+  { name: "Light Attacks", category: "Astral", tier: TIER.INITIAL, requires: [] },
+  { name: "Shimmering Shield", category: "Astral", tier: TIER.INITIAL, requires: [] },
+
+  { name: "Ancestral Guardian", category: "Astral", tier: TIER.SECONDARY, requires: [["Light Attacks","Shimmering Shield"]] },
+  { name: "Daybreak", category: "Astral", tier: TIER.SECONDARY, requires: [["Light Attacks","Shimmering Shield"]], notes: "Unlocks Revved Up" },
+  { name: "Eternal Light", category: "Astral", tier: TIER.SECONDARY, requires: [["Light Attacks","Shimmering Shield"]] },
+  { name: "Light Embrace", category: "Astral", tier: TIER.SECONDARY, requires: [["Light Attacks","Shimmering Shield"]] },
+  { name: "Radiant Warrior", category: "Astral", tier: TIER.SECONDARY, requires: [["Light Attacks","Shimmering Shield"]] },
+  { name: "Revival", category: "Astral", tier: TIER.SECONDARY, requires: [["Light Attacks","Shimmering Shield"]] },
+  { name: "Astral Insight", category: "Astral", tier: TIER.SECONDARY, requires: [["Shimmering Shield"]] },
+  { name: "Illumination", category: "Astral", tier: TIER.SECONDARY, requires: [["Shimmering Shield"]] },
+  { name: "Revved Up", category: "Astral", tier: TIER.SECONDARY, requires: [["Daybreak"]] },
+  { name: "Call of the Void", category: "Astral", tier: TIER.SECONDARY, requires: [["Cloak of Shadow","Nightfall"]] },
+  { name: "Core Collapse", category: "Astral", tier: TIER.SECONDARY, requires: [["Cloak of Shadow","Nightfall"]] },
+  { name: "Dark Attacks", category: "Astral", tier: TIER.SECONDARY, requires: [["Cloak of Shadow","Nightfall"]] },
+  { name: "Dark Embrace", category: "Astral", tier: TIER.SECONDARY, requires: [["Cloak of Shadow","Nightfall"]] },
+  { name: "Dark Star", category: "Astral", tier: TIER.SECONDARY, requires: [["Cloak of Shadow","Nightfall"]] },
+  { name: "Dragon's Claw", category: "Astral", tier: TIER.SECONDARY, requires: [["Cloak of Shadow","Nightfall"]] },
+  { name: "Eternal Darkness", category: "Astral", tier: TIER.SECONDARY, requires: [["Cloak of Shadow","Nightfall"]] },
+  { name: "Gift of the Dragon", category: "Astral", tier: TIER.SECONDARY, requires: [["Cloak of Shadow","Nightfall"]] },
+  { name: "Lingering Darkness", category: "Astral", tier: TIER.SECONDARY, requires: [["Cloak of Shadow","Nightfall"]] },
+  { name: "Shifting Shadow", category: "Astral", tier: TIER.SECONDARY, requires: [["Cloak of Shadow","Nightfall"]] },
+
+  // --- LEGENDARIES ---
+  // Flame
+  { name: "TEMPERED SHURIKEN", category: "Legendary", tier: TIER.LEGENDARY, requires: [["Furious Attacks"],["Precision","Incendiary Strikes"],["Shuriken Attacks"],["Throwing Arts: Chakram","Throwing Arts: Ricochet"]], notes: "Flame + Ninja hybrid" },
+  { name: "DARK FLAME", category: "Legendary", tier: TIER.LEGENDARY, requires: [["Cloak of Shadow","Nightfall"],["Flame Dash","Flame Strike","Flame Abilities"]] },
+  { name: "FROSTFIRE", category: "Legendary", tier: TIER.LEGENDARY, requires: [["Frost"],["Flame Dash","Flame Strike","Flame Abilities"]] },
+  { name: "SPONTANEOUS COMBUSTION", category: "Legendary", tier: TIER.LEGENDARY, requires: [["Flame Dash","Flame Strike","Flame Abilities"],["Goo'dbye"]] },
+
+  // Ninja
+  { name: "SLIPPERY", category: "Legendary", tier: TIER.LEGENDARY, requires: [["Ooze Abilities","Ooze Attack","Ooze Dash","Ooze Strike"],["Adrenaline"],["Heightened Senses"]] },
+  { name: "REVOLUTION", category: "Legendary", tier: TIER.LEGENDARY, requires: [["Utrom Attacks","Utrom Dash","Utrom Strike","Utrom Abilities"],["Quick Feet","First Strike"]] },
+  { name: "FINISHER", category: "Legendary", tier: TIER.LEGENDARY, requires: [["Nightfall","Cloak of Shadow"],["Shuriken Attacks"],["Shuriken Breaker"]] },
+
+  // Ooze
+  { name: "SOLUTION TO POLLUTION", category: "Legendary", tier: TIER.LEGENDARY, requires: [["Potency"],["Water Attacks","Water Dash","Water Abilities"]] },
+  { name: "SECRET OF THE OOZE", category: "Legendary", tier: TIER.LEGENDARY, requires: [["Ooze Attack","Ooze Dash","Ooze Strike","Ooze Abilities"],["Techno-Organic Interface"]] },
+
+  // Utrom
+  { name: "LIGHT HAMMER", category: "Legendary", tier: TIER.LEGENDARY, requires: [["Stormy Weather","Chain Lightning"],["Shimmering Shield"]] },
+  { name: "SHATTER", category: "Legendary", tier: TIER.LEGENDARY, requires: [["Utrom Attacks","Utrom Dash","Utrom Strike","Utrom Abilities"],["Frost"],["Flash Freeze"]] },
+
+  // Water
+  { name: "BRIGHT SPRING", category: "Legendary", tier: TIER.LEGENDARY, requires: [["Torrential Strike"],["When It Rains"],["Heavy Rain"],["Daybreak"],["Light Embrace"]] },
+];
+
+const POWER_BY_NAME: PowerMap = Object.fromEntries(POWERS.map(p => [p.name, p]));
+
+// Group by category helper
+const powersByCategory = (list: Power[]) => {
+  const byCat: Record<string, Power[]> = {};
+  list.forEach(p => {
+    const key = p.category === "Legendary" ? "Legendary" : p.category;
+    if (!byCat[key]) byCat[key] = [];
+    byCat[key].push(p);
+  });
+  Object.keys(byCat).forEach(k => byCat[k].sort((a,b)=> a.tier.localeCompare(b.tier) || a.name.localeCompare(b.name)));
+  return byCat;
+};
+
+// ---------- Unlock logic ----------
+function isUnlocked(power: Power, obtained: Set<string>): boolean {
+  if (power.requires.length === 0) return true; // initial
+  return power.requires.every(group => group.some(req => obtained.has(req)));
+}
+
+function unmetGroups(power: Power, obtained: Set<string>): string[][] {
+  return power.requires.filter(group => !group.some(req => obtained.has(req)));
+}
+
+// ---------- Recommendation heuristic ----------
+function computeRecommendations(obtained: Set<string>) {
+  const lockedNonLegend = POWERS.filter(p => p.tier !== TIER.LEGENDARY && !isUnlocked(p, obtained));
+  const availableButNotObtained = POWERS.filter(p => isUnlocked(p, obtained) && !obtained.has(p.name));
+
+  const unlockImpact: Record<string, number> = {};
+
+  availableButNotObtained.forEach(candidate => {
+    const simulated = new Set(obtained);
+    simulated.add(candidate.name);
+    const newlyUnlocked = lockedNonLegend.filter(p => isUnlocked(p, simulated)).length;
+    unlockImpact[candidate.name] = (unlockImpact[candidate.name] || 0) + newlyUnlocked;
+  });
+
+  const legendaries = POWERS.filter(p => p.tier === TIER.LEGENDARY);
+  availableButNotObtained.forEach(candidate => {
+    let bonus = 0;
+    legendaries.forEach(leg => {
+      const groups = unmetGroups(leg, obtained);
+      groups.forEach(group => {
+        if (group.includes(candidate.name)) bonus += 1;
+      });
+    });
+    unlockImpact[candidate.name] = (unlockImpact[candidate.name] || 0) + bonus * 0.5;
+  });
+
+  const ranked = availableButNotObtained
+    .map(p => ({ name: p.name, score: unlockImpact[p.name] || 0, category: p.category }))
+    .sort((a,b)=> b.score - a.score || a.name.localeCompare(b.name))
+    .slice(0, 8);
+
+  return ranked;
+}
+
+// ---------- UI ----------
+function Chip({children, tone}:{children: React.ReactNode; tone:string}){
+  return <span className={`ml-2 rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wide ${tone}`}>{children}</span>;
+}
+
+function PowerCard({ power, status, onToggle, missing }: {
+  power: Power;
+  status: "locked" | "unlocked" | "obtained";
+  onToggle: () => void;
+  missing: string[][];
+}){
+  const tone = catTone(power.category);
+  const stateStyles = {
+    locked: `bg-gradient-to-br ${tone.grad} ring-1 ${tone.ring} ${neonEdge} opacity-80`,
+    unlocked: `bg-gradient-to-br ${tone.grad} ring-2 ${tone.ring} ${neonEdge}`,
+    obtained: `bg-gradient-to-br ${tone.grad} ring-2 ring-emerald-400 ${neonEdge}`,
+  }[status];
+
+  return (
+    <motion.div
+      layout
+      initial={{opacity:0, y:8}}
+      animate={{opacity:1, y:0}}
+      exit={{opacity:0, y:-8}}
+      transition={{type:"spring", stiffness:260, damping:24}}
+      className={`rounded-2xl p-4 mb-3 ring-offset-1 backdrop-blur-sm border border-white/10`}
+      style={{ boxShadow: "0 0 24px rgba(0,255,120,0.08)" }}
+    >
+      <div className={`${stateStyles} rounded-xl -m-4 p-4`}> 
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <div className="p-1.5 rounded-lg bg-black/30 border border-white/10">
+              {catIcon(power.category)}
+            </div>
+            <div>
+              <div className="font-semibold text-sm">{power.name}</div>
+              <div className="text-xs opacity-80 flex items-center flex-wrap">
+                {power.tier === TIER.INITIAL && <Chip tone="bg-emerald-500/80 text-black">Initial</Chip>}
+                {power.tier === TIER.SECONDARY && <Chip tone="bg-cyan-500/80 text-black">Secondary</Chip>}
+                {power.tier === TIER.LEGENDARY && <Chip tone="bg-yellow-400 text-black">Legendary</Chip>}
+                {power.category !== "Legendary" && <Chip tone={catTone(power.category).chip}>{power.category}</Chip>}
+              </div>
+            </div>
+          </div>
+          <button
+            onClick={onToggle}
+            className={`text-xs rounded-xl px-3 py-1 border font-semibold transition-colors ${status === "obtained" ? "border-emerald-400 bg-emerald-500/20" : "border-white/20 bg-black/20 hover:bg-black/30"}`}
+          >
+            {status === "obtained" ? "Unmark" : "Mark"}
+          </button>
+        </div>
+        {status === "locked" && missing.length > 0 && (
+          <div className="mt-3 text-xs">
+            <div className="opacity-80 mb-1">Requires (any per group):</div>
+            <ul className="list-disc ml-5 space-y-1">
+              {missing.map((group, idx) => (
+                <li key={idx}>
+                  {group.map((g, i) => (
+                    <span key={g} className="mr-1">
+                      <span className="underline decoration-dotted">{g}</span>
+                      {i < group.length - 1 ? " OR" : ""}
+                    </span>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {power.tier === TIER.LEGENDARY && (
+          <div className="mt-3 text-[11px] flex items-center gap-2">
+            <Crown className="w-3.5 h-3.5"/>
+            <span className="opacity-90">Legendary requirement: satisfy all groups shown when locked.</span>
+          </div>
+        )}
+        {power.notes && <div className="mt-2 text-[11px] italic opacity-80">{power.notes}</div>}
+      </div>
+    </motion.div>
+  );
+}
+
+function CategoryTab({label, active, onClick}:{label:string; active:boolean; onClick:()=>void}){
+  const tone = catTone(label);
+  return (
+    <button
+      onClick={onClick}
+      className={`px-3 py-2 rounded-2xl text-sm border flex items-center gap-1.5 ${active?`bg-black text-emerald-300 border-emerald-400`:`bg-white/10 text-gray-900 border-gray-300`}`}
+    >{catIcon(label)}<span>{label}</span></button>
+  );
+}
+
+// ---------- App ----------
+export default function App(){
+  const [activeCat, setActiveCat] = useState<string>("Astral");
+  const [obtained, setObtained] = useState<Set<string>>(new Set());
+
+  // load / persist
+  useEffect(() => {
+    const raw = localStorage.getItem("tmnt_obtained");
+    if (raw) {
+      try { setObtained(new Set(JSON.parse(raw))); } catch {}
+    }
+  }, []);
+  useEffect(() => {
+    localStorage.setItem("tmnt_obtained", JSON.stringify(Array.from(obtained)));
+  }, [obtained]);
+
+  const grouped = useMemo(()=> powersByCategory(POWERS), []);
+
+  const viewList = useMemo(()=> {
+    if (activeCat === "Legendary") return grouped["Legendary"];
+    return (grouped[activeCat]||[]);
+  }, [activeCat, grouped]);
+
+  const recommendations = useMemo(()=> computeRecommendations(obtained), [obtained]);
+
+  const obtainedCount = obtained.size;
+  const totalCount = POWERS.length;
+
+  // Import/Export helpers
+  const exportJSON = () => {
+    const blob = new Blob([JSON.stringify(Array.from(obtained), null, 2)], {type:"application/json"});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = "tmnt_build.json"; a.click();
+    URL.revokeObjectURL(url);
+  };
+  const importJSON = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const arr = JSON.parse(String(reader.result));
+        setObtained(new Set(Array.isArray(arr)? arr: []));
+      } catch {}
+    };
+    reader.readAsText(file);
+  };
+
+  return (
+    <div className="min-h-screen bg-zinc-950 text-zinc-100">
+      <header className="sticky top-0 z-10 backdrop-blur bg-zinc-950/80 border-b border-white/10">
+        <div className="max-w-3xl mx-auto px-4 py-3 flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <div className="w-2 h-6 bg-emerald-400 shadow-[0_0_24px_2px_rgba(16,185,129,0.8)]"/>
+            <div className="text-lg font-extrabold tracking-wide">TMNT Power Planner</div>
+          </div>
+          <span className="text-xs opacity-80">Themed • Mobile-first</span>
+          <div className="ml-auto text-xs opacity-90">
+            {obtainedCount}/{totalCount} obtained
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-3xl mx-auto px-4 py-4">
+        {/* Tabs */}
+        <div className="flex gap-2 overflow-x-auto pb-2">
+          {CATS.map(cat => (
+            <CategoryTab key={cat} label={cat} active={activeCat===cat} onClick={()=>setActiveCat(cat)} />
+          ))}
+          <CategoryTab label="Legendary" active={activeCat==="Legendary"} onClick={()=>setActiveCat("Legendary")} />
+        </div>
+
+        {/* Quick actions */}
+        <div className="flex gap-2 mt-3 flex-wrap">
+          <button
+            className="px-3 py-2 text-xs rounded-xl border border-white/20 bg-white/5 hover:bg-white/10"
+            onClick={()=> setObtained(new Set())}
+          ><Undo2 className="w-3.5 h-3.5 inline mr-1"/>Clear all</button>
+          <button
+            className="px-3 py-2 text-xs rounded-xl border border-white/20 bg-white/5 hover:bg-white/10"
+            onClick={()=> {
+              const next = new Set(obtained);
+              POWERS.filter(p=>p.tier===TIER.INITIAL).forEach(p=> next.add(p.name));
+              setObtained(next);
+            }}
+          >Mark all initial</button>
+          <button
+            className="px-3 py-2 text-xs rounded-xl border border-white/20 bg-white/5 hover:bg-white/10"
+            onClick={exportJSON}
+          ><Download className="w-3.5 h-3.5 inline mr-1"/>Export build</button>
+          <label className="px-3 py-2 text-xs rounded-xl border border-white/20 bg-white/5 hover:bg-white/10 cursor-pointer">
+            <Upload className="w-3.5 h-3.5 inline mr-1"/>Import build
+            <input type="file" accept="application/json" className="hidden" onChange={(e)=>{
+              const f = e.target.files?.[0]; if (f) importJSON(f);
+            }}/>
+          </label>
+        </div>
+
+        {/* Recommendations */}
+        <section className="mt-5">
+          <div className="text-sm font-semibold mb-2 flex items-center gap-2"><Sparkles className="w-4 h-4"/> Suggested next picks</div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {recommendations.map(r => (
+              <div key={r.name} className="border border-white/10 rounded-xl px-3 py-2 text-xs bg-white/5 hover:bg-white/10 transition">
+                <div className="font-medium truncate" title={r.name}>{r.name}</div>
+                <div className="opacity-70 flex items-center gap-1">{catIcon(r.category)} <span>{r.category}</span></div>
+                <div className="text-[10px] opacity-60">score {r.score.toFixed(1)}</div>
+                <button className="mt-1 w-full text-[11px] border border-white/20 rounded-lg py-1 bg-black/20 hover:bg-black/30"
+                  onClick={()=> setActiveCat(r.category === "Legendary"? "Legendary" : r.category)}
+                >Show in list</button>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Powers list */}
+        <section className="mt-6">
+          <div className="text-sm font-semibold mb-2 flex items-center gap-2">
+            {catIcon(activeCat)}
+            <span>{activeCat === "Legendary" ? "Legendary Powers" : `${activeCat} Powers`}</span>
+          </div>
+          <AnimatePresence initial={false}>
+            {viewList.map(power => {
+              const obtainedBool = obtained.has(power.name);
+              const unlockedBool = isUnlocked(power, obtained);
+              const status: "locked" | "unlocked" | "obtained" = obtainedBool ? "obtained" : (unlockedBool ? "unlocked" : "locked");
+              const missing = unmetGroups(power, obtained);
+              return (
+                <PowerCard
+                  key={power.name}
+                  power={power}
+                  status={status}
+                  missing={missing}
+                  onToggle={() => {
+                    const next = new Set(obtained);
+                    if (next.has(power.name)) next.delete(power.name); else next.add(power.name);
+                    setObtained(next);
+                  }}
+                />
+              );
+            })}
+          </AnimatePresence>
+        </section>
+
+        <div className="mt-10 text-[11px] opacity-70">
+          Data encoded from the official list you provided. If anything differs from in-game behavior, tell me and I will adjust.
+        </div>
+      </main>
+    </div>
+  );
+}
